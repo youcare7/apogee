@@ -93,6 +93,130 @@ test("fetchMediaChunks uses HTTP Range requests when 206 Partial Content is supp
   );
 });
 
+test("fetchMediaChunks accepts a first range shorter than requested when the file is smaller (#989)", async () => {
+  const payload = new Uint8Array([9, 8]);
+
+  const buf = await fetchMediaChunks("https://cdn.example.test/tiny.wav", {
+    maxBytes: 10,
+    chunkBytes: 4,
+    fetchFn: async () =>
+      new Response(payload, {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-1/2" },
+      }),
+  });
+
+  assert.deepEqual(Array.from(new Uint8Array(buf)), [9, 8]);
+});
+
+test("fetchMediaChunks rejects range responses that do not cover the requested offset (#989)", async () => {
+  const payload = new Uint8Array(100).fill(7);
+
+  // Every request is answered with the same 0-4 range: the second request fails.
+  let repeatedCalls = 0;
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/repeated.mp3", {
+        maxBytes: 200,
+        chunkBytes: 5,
+        fetchFn: async () => {
+          repeatedCalls++;
+          return new Response(payload.slice(0, 5), {
+            status: 206,
+            headers: { "Content-Range": `bytes 0-4/${payload.length}` },
+          });
+        },
+      }),
+    /range response was truncated or invalid/i,
+  );
+  assert.equal(repeatedCalls, 2);
+
+  // The total size changes between responses.
+  let changedTotalCalls = 0;
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/changing.mp3", {
+        maxBytes: 200,
+        chunkBytes: 4,
+        fetchFn: async () => {
+          changedTotalCalls++;
+          const start = changedTotalCalls === 1 ? 0 : 4;
+          const end = start + 3;
+          const total = changedTotalCalls === 1 ? 10 : 11;
+          return new Response(payload.slice(start, end + 1), {
+            status: 206,
+            headers: { "Content-Range": `bytes ${start}-${end}/${total}` },
+          });
+        },
+      }),
+    /range response was truncated or invalid/i,
+  );
+  assert.equal(changedTotalCalls, 2);
+
+  // A later chunk returns fewer bytes than its declared range and the request.
+  let shortCalls = 0;
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/short.mp3", {
+        maxBytes: 200,
+        chunkBytes: 4,
+        fetchFn: async (_url, opts) => {
+          shortCalls++;
+          const [, startStr, endStr] =
+            opts.headers.Range.match(/^bytes=(\d+)-(\d+)$/);
+          const start = Number(startStr);
+          const end = Number(endStr);
+          if (shortCalls === 1) {
+            return new Response(payload.slice(0, end + 1), {
+              status: 206,
+              headers: {
+                "Content-Range": `bytes 0-${end}/${payload.length}`,
+              },
+            });
+          }
+          return new Response(payload.slice(start, start + 2), {
+            status: 206,
+            headers: {
+              "Content-Range": `bytes ${start}-${start + 1}/${payload.length}`,
+            },
+          });
+        },
+      }),
+    /range response was truncated or invalid/i,
+  );
+  assert.equal(shortCalls, 2);
+
+  // The first response body is larger than its declared range and the total.
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/first-body.mp3", {
+        maxBytes: 200,
+        chunkBytes: 4,
+        fetchFn: async () =>
+          new Response(payload.slice(0, 12), {
+            status: 206,
+            headers: { "Content-Range": "bytes 0-3/10" },
+          }),
+      }),
+    /range response was truncated or invalid/i,
+  );
+
+  // The first response starts after the requested offset.
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/first-start.mp3", {
+        maxBytes: 200,
+        chunkBytes: 4,
+        fetchFn: async () =>
+          new Response(payload.slice(2, 6), {
+            status: 206,
+            headers: { "Content-Range": `bytes 2-5/${payload.length}` },
+          }),
+      }),
+    /range response was truncated or invalid/i,
+  );
+});
+
 test("fetchMediaChunks falls back to bounded streaming when server returns 200 without Range", async () => {
   const payload = new Uint8Array([10, 20, 30, 40, 50]);
   const mockFetch = async () =>

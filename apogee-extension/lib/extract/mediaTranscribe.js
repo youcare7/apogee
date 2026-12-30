@@ -893,6 +893,13 @@ export async function fetchMediaChunks(
   if (!firstBuf.byteLength || firstBuf.byteLength > maxBytes) {
     throw new UserFacingError("Media file is empty or unreadable.");
   }
+  if (
+    contentRange.start !== 0 ||
+    contentRange.end - contentRange.start + 1 !== firstBuf.byteLength ||
+    firstBuf.byteLength > totalBytes
+  ) {
+    throw new UserFacingError("Media range response was truncated or invalid.");
+  }
 
   const collected = onChunk ? null : new Uint8Array(totalBytes);
   if (onChunk) {
@@ -910,8 +917,15 @@ export async function fetchMediaChunks(
         `Media range request failed (HTTP ${next.response.status}).`,
       );
     }
+    const expectedLength = end - offset + 1;
     const part = new Uint8Array(await next.response.arrayBuffer());
-    if (!part.byteLength || offset + part.byteLength > totalBytes) {
+    if (
+      !next.contentRange ||
+      next.contentRange.start !== offset ||
+      next.contentRange.total !== totalBytes ||
+      next.contentRange.end - next.contentRange.start + 1 !== expectedLength ||
+      part.byteLength !== expectedLength
+    ) {
       throw new UserFacingError(
         "Media range response was truncated or invalid.",
       );
