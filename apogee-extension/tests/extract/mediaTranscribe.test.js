@@ -438,3 +438,53 @@ test("decodeAudio detects unsupported containers early and falls back when prima
     globalThis.OfflineAudioContext = prevOffline;
   }
 });
+
+test("transcribePcm accepts clock-string and invalid ASR timestamps without dropping speech (#994)", async () => {
+  const speech = (seconds) =>
+    Float32Array.from(
+      { length: 16000 * seconds },
+      (_, i) => Math.sin((2 * Math.PI * 440 * i) / 16000) * 0.2,
+    );
+
+  await disposeTranscriptionPipelines({ reason: "test-reset" });
+  const clockSegments = await transcribePcm(speech(40), {
+    pipelineFactory: async () => async () => ({
+      chunks: [{ text: "hello world", timestamp: ["0:01", "0:02"] }],
+    }),
+    configureWasmFn: async () => {},
+  });
+  assert.deepEqual(clockSegments, [{ start: 1, end: 2, text: "hello world" }]);
+
+  await disposeTranscriptionPipelines({ reason: "test-reset" });
+  const invalidSegments = await transcribePcm(speech(40), {
+    pipelineFactory: async () => async () => ({
+      chunks: [{ text: "hello world", timestamp: ["a", "b"] }],
+    }),
+    configureWasmFn: async () => {},
+  });
+  assert.deepEqual(invalidSegments, [
+    { start: 0, end: 30, text: "hello world" },
+    { start: 25, end: 40, text: "hello world" },
+  ]);
+});
+
+test("transcribePcm falls back to window bounds when ASR timestamps are missing or partial (#994)", async () => {
+  const pcm = Float32Array.from(
+    { length: 16000 * 5 },
+    (_, i) => Math.sin((2 * Math.PI * 440 * i) / 16000) * 0.2,
+  );
+  await disposeTranscriptionPipelines({ reason: "test-reset" });
+  const segments = await transcribePcm(pcm, {
+    pipelineFactory: async () => async () => ({
+      chunks: [
+        { text: "no timing" },
+        { text: "partial", timestamp: [1, Number.NaN] },
+      ],
+    }),
+    configureWasmFn: async () => {},
+  });
+  assert.deepEqual(segments, [
+    { start: 0, end: 5, text: "no timing" },
+    { start: 1, end: 1, text: "partial" },
+  ]);
+});

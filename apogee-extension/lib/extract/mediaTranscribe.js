@@ -383,13 +383,36 @@ export function hasSpeechActivity(pcm16k) {
 export const ASR_WINDOW_SECONDS = 30;
 const ASR_OVERLAP_SECONDS = 5;
 
+function parseAsrTimestamp(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const clock = trimmed.match(/^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/);
+  if (clock) {
+    const hours = clock[1] ? Number(clock[1]) : 0;
+    const minutes = Number(clock[2]);
+    const seconds = Number(clock[3]);
+    if (minutes >= 60 || seconds >= 60) return null;
+    return hours * 3600 + minutes * 60 + seconds;
+  }
+  if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) {
+    const numeric = Number(trimmed);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+  return null;
+}
+
 function parseAsrResultSegments(result, offsetSeconds, durationSeconds) {
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
   const segments = chunks
     .map((chunk) => {
-      const start = offsetSeconds + Number(chunk.timestamp?.[0] ?? 0);
-      const rawEnd = chunk.timestamp?.[1] ?? chunk.timestamp?.[0] ?? 0;
-      const end = offsetSeconds + Number(rawEnd);
+      const rawStart = parseAsrTimestamp(chunk.timestamp?.[0]);
+      const start = offsetSeconds + (rawStart ?? 0);
+      const rawEnd = parseAsrTimestamp(chunk.timestamp?.[1]) ?? rawStart;
+      const end = offsetSeconds + (rawEnd ?? durationSeconds);
       return {
         start,
         end: Math.max(start, end),
