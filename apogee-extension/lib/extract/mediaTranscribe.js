@@ -17,6 +17,7 @@ import {
   TARGET_ASR_SAMPLE_RATE,
   assertMediaSizeOk,
   assertMediaUploadOk,
+  cancelReader,
   isDirectMediaUrl,
 } from "./fileLimits.js";
 
@@ -838,7 +839,7 @@ async function readStreamedMedia(response, maxBytes, { onChunk = null } = {}) {
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        await cancelReader(reader);
         throw new UserFacingError(
           `The direct media file exceeds the ${MAX_MEDIA_FILE_MB} MB limit.`,
         );

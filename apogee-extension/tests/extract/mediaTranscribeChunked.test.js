@@ -119,6 +119,45 @@ test("fetchMediaChunks falls back to bounded streaming when server returns 200 w
   );
 });
 
+test("fetchMediaChunks keeps the size-limit error when cancelling the stream rejects (#996)", async () => {
+  let cancelled = false;
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    body: {
+      getReader() {
+        let sent = false;
+        return {
+          async read() {
+            if (sent) return { done: true, value: undefined };
+            sent = true;
+            return { done: false, value: new Uint8Array(8) };
+          },
+          async cancel() {
+            cancelled = true;
+            throw new Error("stream already closed");
+          },
+          releaseLock() {},
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      fetchMediaChunks("https://cdn.example.test/cancel.wav", {
+        maxBytes: 4,
+        chunkBytes: 2,
+        fetchFn: mockFetch,
+      }),
+    (err) =>
+      err instanceof UserFacingError &&
+      /exceeds the 250 MB limit/i.test(err.message),
+  );
+  assert.equal(cancelled, true);
+});
+
 test("decodeAudioChunks decodes file slices incrementally and reuses one 16 kHz mono buffer across ASR and diarization", async () => {
   const sliceCalls = [];
   const file = {
