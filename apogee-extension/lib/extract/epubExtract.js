@@ -2,6 +2,20 @@ import { UserFacingError } from "../util/userError.js";
 import { createZipReader } from "./zipExtract.js";
 import { parseXmlDocument } from "./xml.js";
 
+function normalizeEpubHref(href) {
+  return href
+    .replace(/[?#].*$/, "")
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+}
+
 function resolveEpubPath(basePath, target) {
   const parts = basePath.split("/").filter(Boolean);
   parts.pop();
@@ -79,7 +93,10 @@ export async function extractEpubText(
     const mediaType = item.getAttribute("media-type") || "";
 
     if (id && href && mediaType.includes("xhtml")) {
-      manifest.set(id, resolveEpubPath(resolvedPackagePath, href));
+      manifest.set(
+        id,
+        resolveEpubPath(resolvedPackagePath, normalizeEpubHref(href)),
+      );
     }
   }
 

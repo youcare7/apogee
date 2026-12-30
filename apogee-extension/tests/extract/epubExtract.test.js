@@ -78,7 +78,10 @@ function createEpub(chapterFiles) {
         </spine>
       </package>`,
     ...Object.fromEntries(
-      chapterFiles.map(([, path, content]) => [`OEBPS/${path}`, content]),
+      chapterFiles.map(([, href, content, zipPath = href]) => [
+        `OEBPS/${zipPath}`,
+        content,
+      ]),
     ),
   });
 }
@@ -146,4 +149,41 @@ test("rejects EPUB chapter paths that escape the archive root", async () => {
     extractEpubText(epub, DOMParser),
     /no readable book text/,
   );
+});
+
+test("extracts EPUB chapters whose hrefs contain fragments, queries or percent-encoding (#991)", async () => {
+  const epub = createEpub([
+    [
+      "fragment",
+      "chapter1.xhtml#top",
+      "<html><body><p>Fragment chapter.</p></body></html>",
+      "chapter1.xhtml",
+    ],
+    [
+      "query",
+      "chapter2.xhtml?edition=2",
+      "<html><body><p>Query chapter.</p></body></html>",
+      "chapter2.xhtml",
+    ],
+    [
+      "encoded",
+      "chapter%203.xhtml",
+      "<html><body><p>Encoded chapter.</p></body></html>",
+      "chapter 3.xhtml",
+    ],
+    [
+      "malformed",
+      "100%zz.xhtml",
+      "<html><body><p>Malformed chapter.</p></body></html>",
+    ],
+  ]);
+
+  const text = await extractEpubText(epub, DOMParser);
+
+  assert.deepEqual(text.split("\n\n"), [
+    "Fragment chapter.",
+    "Query chapter.",
+    "Encoded chapter.",
+    "Malformed chapter.",
+  ]);
 });
