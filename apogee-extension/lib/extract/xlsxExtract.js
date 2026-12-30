@@ -25,7 +25,15 @@ function getCellText(cell, sharedStrings) {
   const value = cell.getElementsByTagName("v")[0]?.textContent || "";
 
   if (type === "s") {
-    return sharedStrings[Number(value)] ?? "";
+    const index = value.trim() === "" ? NaN : Number(value);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= sharedStrings.length
+    ) {
+      return "";
+    }
+    return sharedStrings[index] ?? "";
   }
 
   if (type === "inlineStr") {

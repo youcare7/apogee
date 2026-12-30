@@ -119,6 +119,42 @@ test("extracts shared strings, inline strings, and multiple sheets in order", as
   );
 });
 
+test("empty or out-of-range shared-string cells resolve to nothing (#990)", async () => {
+  const buffer = createZip({
+    "xl/workbook.xml": workbook,
+    "xl/_rels/workbook.xml.rels": relationships,
+    "xl/sharedStrings.xml": `
+      <sst>
+        <si><t>FirstString</t></si>
+        <si><t>SecondString</t></si>
+      </sst>`,
+    "xl/worksheets/sheet1.xml": `
+      <worksheet><sheetData>
+        <row r="1">
+          <c r="A1" t="s"/>
+          <c r="B1" t="s"><v></v></c>
+          <c r="C1" t="s"><v> </v></c>
+          <c r="D1" t="s"><v>9</v></c>
+          <c r="E1" t="s"><v>-1</v></c>
+          <c r="F1" t="s"><v>1.5</v></c>
+          <c r="G1" t="s"><v>1</v></c>
+        </row>
+      </sheetData></worksheet>`,
+    "xl/worksheets/sheet2.xml": `
+      <worksheet><sheetData>
+        <row r="1">
+          <c r="A1" t="s"><v>Second</v></c>
+          <c r="B1" t="inlineStr"><is><t>Ok</t></is></c>
+        </row>
+      </sheetData></worksheet>`,
+  });
+
+  assert.equal(
+    await extractXlsxText(buffer, DOMParser),
+    "Summary\nG: SecondString\n\nDetails\nB: Ok",
+  );
+});
+
 test("rejects an archive without workbook files", async () => {
   const buffer = createZip({ "notes.txt": "Not an Excel workbook" });
 
