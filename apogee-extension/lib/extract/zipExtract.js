@@ -44,20 +44,65 @@ function readString(bytes) {
   return new TextDecoder().decode(bytes);
 }
 
+function isValidEndRecord(bytes, view, offset) {
+  const diskNumber = view.getUint16(offset + 4, true);
+  const centralDisk = view.getUint16(offset + 6, true);
+  const diskEntries = view.getUint16(offset + 8, true);
+  const totalEntries = view.getUint16(offset + 10, true);
+  const centralSize = view.getUint32(offset + 12, true);
+  const centralOffset = view.getUint32(offset + 16, true);
+
+  if (
+    diskNumber !== 0 ||
+    centralDisk !== 0 ||
+    diskEntries !== totalEntries ||
+    totalEntries === 0xffff ||
+    centralSize === 0xffffffff ||
+    centralOffset === 0xffffffff
+  ) {
+    return false;
+  }
+
+  if (
+    !hasRange(bytes, centralOffset, centralSize) ||
+    centralOffset + centralSize > offset
+  ) {
+    return false;
+  }
+
+  // An archive without entries is just the end record (plus its comment).
+  if (totalEntries === 0 && offset !== 0) return false;
+
+  if (
+    totalEntries > 0 &&
+    (!hasRange(bytes, centralOffset, 4) ||
+      view.getUint32(centralOffset, true) !== CENTRAL_SIGNATURE)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 function findEndRecord(bytes, view, label) {
   const windowSize = 22 + 65535;
   const start = Math.max(0, bytes.length - windowSize);
+  let sawCandidate = false;
 
   for (let offset = bytes.length - 22; offset >= start; offset--) {
     if (!hasRange(bytes, offset, 22)) continue;
     if (view.getUint32(offset, true) !== EOCD_SIGNATURE) continue;
 
     const commentLength = view.getUint16(offset + 20, true);
-    if (!hasRange(bytes, offset, 22 + commentLength)) continue;
+    if (offset + 22 + commentLength !== bytes.length) continue;
+
+    sawCandidate = true;
+    if (!isValidEndRecord(bytes, view, offset)) continue;
 
     return offset;
   }
 
+  if (sawCandidate) corruptArchive(label);
   invalidArchive(label);
 }
 
